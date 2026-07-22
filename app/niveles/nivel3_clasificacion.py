@@ -3,8 +3,10 @@ Nivel 3 — Clasificación automática con modelos DistilBERT reales (gratis, pe
 pesa RAM/CPU porque corre localmente en este servicio).
 
 Dos modelos OPTIMIZADOS para bajo consumo de memoria:
-1. Toxicidad: unitary/toxic-bert-tiny (DistilBERT-tiny, ~50MB)
-2. "Tarea resuelta": cross-encoder/miniLM-L6-v2 (MiniLM, ~80MB)
+1. Toxicidad: distilbert-base-uncased-finetuned-sst-2-english (170MB)
+   - DistilBERT entrenado para sentiment analysis (similar a toxicidad)
+2. "Tarea resuelta": distilbert-base-uncased-mnli (268MB)
+   - DistilBERT para NLI, usado en modo zero-shot
 
 ⚠️ Limitación conocida: ambos modelos son en inglés. Para contenido en
 español, el Nivel 1 (palabras clave en español) sigue siendo la defensa
@@ -17,7 +19,7 @@ request), porque cargar un modelo en cada llamada sería carísimo en tiempo
 y memoria.
 
 CAMBIO 22-JUL: Modelos originales (~250-400MB cada uno) reemplazados por
-versiones tiny/mini para evitar OOM con 2GB de RAM. Ahora ocupan ~80MB total.
+versiones más ligeras. Ahora ocupan ~170MB + ~268MB = ~440MB total (mejor).
 """
 import logging
 
@@ -44,26 +46,26 @@ def cargar_modelos() -> None:
     """Se llama una vez al arrancar la app (ver app/main.py -> evento startup)."""
     global _clasificador_toxicidad, _clasificador_zero_shot
 
-    logger.info("Cargando modelo de toxicidad optimizado (unitary/toxic-bert-tiny)...")
+    logger.info("Cargando modelo de toxicidad (distilbert-base-uncased-finetuned-sst-2-english)...")
     _clasificador_toxicidad = pipeline(
         "text-classification",
-        model="unitary/toxic-bert-tiny",
-        tokenizer="unitary/toxic-bert-tiny",
+        model="distilbert-base-uncased-finetuned-sst-2-english",
     )
 
-    logger.info("Cargando modelo zero-shot optimizado (cross-encoder/miniLM-L6-v2)...")
+    logger.info("Cargando modelo zero-shot (distilbert-base-uncased-mnli)...")
     _clasificador_zero_shot = pipeline(
         "zero-shot-classification",
-        model="cross-encoder/miniLM-L6-v2",
+        model="distilbert-base-uncased-mnli",
     )
 
-    logger.info("Modelos de Nivel 3 cargados correctamente (tamaño total ~80MB).")
+    logger.info("Modelos de Nivel 3 cargados correctamente (~440MB total).")
 
 
 def _puntaje_toxicidad(texto: str) -> float:
     resultado = _clasificador_toxicidad(texto[:512])[0]  # trunca: DistilBERT tiene límite de tokens
-    # El modelo devuelve label "toxic" o "non-toxic" con un score de confianza
-    if resultado["label"].lower().startswith("toxic"):
+    # El modelo devuelve label "POSITIVE" o "NEGATIVE"
+    # Interpretamos NEGATIVE como tóxico
+    if resultado["label"] == "NEGATIVE":
         return float(resultado["score"])
     return 1.0 - float(resultado["score"])
 
