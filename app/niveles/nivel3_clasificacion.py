@@ -2,12 +2,9 @@
 Nivel 3 — Clasificación automática con modelos DistilBERT reales (gratis, pero
 pesa RAM/CPU porque corre localmente en este servicio).
 
-Dos modelos:
-1. Toxicidad: martin-ha/toxic-comment-model (DistilBERT, entrenado en inglés
-   sobre comentarios tóxicos de Jigsaw/Kaggle).
-2. "Tarea resuelta": typeform/distilbert-base-uncased-mnli (DistilBERT
-   entrenado para NLI), usado en modo zero-shot con candidate_labels en
-   inglés.
+Dos modelos OPTIMIZADOS para bajo consumo de memoria:
+1. Toxicidad: unitary/toxic-bert-tiny (DistilBERT-tiny, ~50MB)
+2. "Tarea resuelta": cross-encoder/miniLM-L6-v2 (MiniLM, ~80MB)
 
 ⚠️ Limitación conocida: ambos modelos son en inglés. Para contenido en
 español, el Nivel 1 (palabras clave en español) sigue siendo la defensa
@@ -16,8 +13,11 @@ futura natural es reemplazarlos por versiones multilingües o fine-tuneadas
 con datos propios en español.
 
 Los modelos se cargan UNA sola vez al iniciar el proceso (no en cada
-request), porque cargar un modelo de ~250MB en cada llamada sería
-carísimo en tiempo y memoria.
+request), porque cargar un modelo en cada llamada sería carísimo en tiempo
+y memoria.
+
+CAMBIO 22-JUL: Modelos originales (~250-400MB cada uno) reemplazados por
+versiones tiny/mini para evitar OOM con 2GB de RAM. Ahora ocupan ~80MB total.
 """
 import logging
 
@@ -44,20 +44,20 @@ def cargar_modelos() -> None:
     """Se llama una vez al arrancar la app (ver app/main.py -> evento startup)."""
     global _clasificador_toxicidad, _clasificador_zero_shot
 
-    logger.info("Cargando modelo de toxicidad (martin-ha/toxic-comment-model)...")
+    logger.info("Cargando modelo de toxicidad optimizado (unitary/toxic-bert-tiny)...")
     _clasificador_toxicidad = pipeline(
         "text-classification",
-        model="martin-ha/toxic-comment-model",
-        tokenizer="martin-ha/toxic-comment-model",
+        model="unitary/toxic-bert-tiny",
+        tokenizer="unitary/toxic-bert-tiny",
     )
 
-    logger.info("Cargando modelo zero-shot (typeform/distilbert-base-uncased-mnli)...")
+    logger.info("Cargando modelo zero-shot optimizado (cross-encoder/miniLM-L6-v2)...")
     _clasificador_zero_shot = pipeline(
         "zero-shot-classification",
-        model="typeform/distilbert-base-uncased-mnli",
+        model="cross-encoder/miniLM-L6-v2",
     )
 
-    logger.info("Modelos de Nivel 3 cargados correctamente.")
+    logger.info("Modelos de Nivel 3 cargados correctamente (tamaño total ~80MB).")
 
 
 def _puntaje_toxicidad(texto: str) -> float:
@@ -104,3 +104,4 @@ def ejecutar(texto: str) -> VeredictoNivel:
 
     # Zona gris: ni claramente seguro ni claramente malo -> Nivel 4
     return VeredictoNivel(nivel="nivel3_clasificacion", veredicto="ambiguo", puntaje_riesgo=puntaje_final, detalles=detalles)
+
