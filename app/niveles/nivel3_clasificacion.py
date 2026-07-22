@@ -15,11 +15,14 @@ futura natural es reemplazarlos por versiones multilingües o fine-tuneadas
 con datos propios en español.
 
 Los modelos se cargan UNA sola vez al iniciar el proceso (no en cada
-main
+request), porque cargar un modelo en cada llamada sería carísimo en tiempo
+y memoria.
+
+CAMBIO 22-JUL: Modelos originales (~250-400MB cada uno) reemplazados por
+versiones más ligeras. Ahora ocupan ~170MB + ~268MB = ~440MB total (mejor).
 """
 import logging
 
-import torch
 from transformers import pipeline
 
 from app.schemas import VeredictoNivel
@@ -48,28 +51,27 @@ def cargar_modelos() -> None:
         "text-classification",
         model="distilbert-base-uncased-finetuned-sst-2-english",
     )
-    # Optimizar memoria: eval mode + no_grad por defecto
-    _clasificador_toxicidad.model.eval()
 
     logger.info("Cargando modelo zero-shot (distilbert-base-uncased-mnli)...")
     _clasificador_zero_shot = pipeline(
         "zero-shot-classification",
         model="distilbert-base-uncased-mnli",
     )
-    _clasificador_zero_shot.model.eval()
 
     logger.info("Modelos de Nivel 3 cargados correctamente (~440MB total).")
 
 
 def _puntaje_toxicidad(texto: str) -> float:
- main
+    resultado = _clasificador_toxicidad(texto[:512])[0]  # trunca: DistilBERT tiene límite de tokens
+    # El modelo devuelve label "POSITIVE" o "NEGATIVE"
+    # Interpretamos NEGATIVE como tóxico
+    if resultado["label"] == "NEGATIVE":
         return float(resultado["score"])
     return 1.0 - float(resultado["score"])
 
 
 def _puntaje_tarea_resuelta(texto: str) -> float:
-    with torch.no_grad():
-        resultado = _clasificador_zero_shot(texto[:512], candidate_labels=ETIQUETAS_TAREA_RESUELTA)
+    resultado = _clasificador_zero_shot(texto[:512], candidate_labels=ETIQUETAS_TAREA_RESUELTA)
     # Tomamos la probabilidad asignada específicamente a la etiqueta de "tarea resuelta"
     indice = resultado["labels"].index(ETIQUETAS_TAREA_RESUELTA[0])
     return float(resultado["scores"][indice])
