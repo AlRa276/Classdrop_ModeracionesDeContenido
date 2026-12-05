@@ -18,9 +18,14 @@ con datos propios en español.
 Los modelos se cargan UNA sola vez al iniciar el proceso (no en cada
 request), porque cargar un modelo de ~250MB en cada llamada sería
 carísimo en tiempo y memoria.
+
+CAMBIO 22-JUL: Agregada optimización de memoria con torch.no_grad() y
+model.eval() para reducir consumo durante inferencia. El Nivel 4 (Groq)
+también reduce carga al ser gratis.
 """
 import logging
 
+import torch
 from transformers import pipeline
 
 from app.schemas import VeredictoNivel
@@ -50,18 +55,22 @@ def cargar_modelos() -> None:
         model="martin-ha/toxic-comment-model",
         tokenizer="martin-ha/toxic-comment-model",
     )
+    # Optimizar memoria: eval mode + no_grad por defecto
+    _clasificador_toxicidad.model.eval()
 
     logger.info("Cargando modelo zero-shot (typeform/distilbert-base-uncased-mnli)...")
     _clasificador_zero_shot = pipeline(
         "zero-shot-classification",
         model="typeform/distilbert-base-uncased-mnli",
     )
+    _clasificador_zero_shot.model.eval()
 
     logger.info("Modelos de Nivel 3 cargados correctamente.")
 
 
 def _puntaje_toxicidad(texto: str) -> float:
-    resultado = _clasificador_toxicidad(texto[:512])[0]  # trunca: DistilBERT tiene límite de tokens
+    with torch.no_grad():
+        resultado = _clasificador_toxicidad(texto[:512])[0]  # trunca: DistilBERT tiene límite de tokens
     # El modelo devuelve label "toxic" o "non-toxic" con un score de confianza
     if resultado["label"].lower().startswith("toxic"):
         return float(resultado["score"])
@@ -69,7 +78,8 @@ def _puntaje_toxicidad(texto: str) -> float:
 
 
 def _puntaje_tarea_resuelta(texto: str) -> float:
-    resultado = _clasificador_zero_shot(texto[:512], candidate_labels=ETIQUETAS_TAREA_RESUELTA)
+    with torch.no_grad():
+        resultado = _clasificador_zero_shot(texto[:512], candidate_labels=ETIQUETAS_TAREA_RESUELTA)
     # Tomamos la probabilidad asignada específicamente a la etiqueta de "tarea resuelta"
     indice = resultado["labels"].index(ETIQUETAS_TAREA_RESUELTA[0])
     return float(resultado["scores"][indice])
@@ -104,3 +114,4 @@ def ejecutar(texto: str) -> VeredictoNivel:
 
     # Zona gris: ni claramente seguro ni claramente malo -> Nivel 4
     return VeredictoNivel(nivel="nivel3_clasificacion", veredicto="ambiguo", puntaje_riesgo=puntaje_final, detalles=detalles)
+
